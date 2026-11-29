@@ -1,0 +1,59 @@
+name: 'AetherCore EU AI Act & CRA Compliance Attestation'
+description: 'Cryptographically attest software artifacts and SBOMs in CI/CD for EU AI Act & Cyber Resilience Act compliance.'
+author: 'AetherCore Systems'
+branding:
+  icon: 'shield'
+  color: 'green'
+
+inputs:
+  api-key:
+    description: 'AetherCore API key (ac_live_...) provisioned from aethercore-api.com.'
+    required: true
+  artifact-path:
+    description: 'Path to the software artifact, archive, or model bundle to hash with SHA-256 and attest.'
+    required: true
+  sbom-path:
+    description: 'Optional path to a CycloneDX or SPDX SBOM file to hash and bind into the attestation receipt.'
+    required: false
+    default: ''
+  framework:
+    description: 'Target compliance framework: EU_AI_ACT, EU_CRA, or COMBINED.'
+    required: false
+    default: 'COMBINED'
+  assertions-json:
+    description: 'JSON object string of guardrail and regulatory assertions recorded in the cryptographic chain proof.'
+    required: false
+    default: '{}'
+  api-base-url:
+    description: 'Base URL for the AetherCore Compliance Attestation API.'
+    required: false
+    default: 'https://aethercore-api.com'
+
+outputs:
+  attestation-id:
+    description: 'Unique cryptographic attestation receipt identifier (att_...).'
+    value: ${{ steps.attest.outputs.attestation-id }}
+  chain-proof-sha256:
+    description: 'SHA-256 hash-chained compliance proof digest.'
+    value: ${{ steps.attest.outputs.chain-proof-sha256 }}
+  verification-url:
+    description: 'Public zero-PII verification receipt URL.'
+    value: ${{ steps.attest.outputs.verification-url }}
+  badge-markdown:
+    description: 'Embeddable SVG compliance trust badge Markdown snippet.'
+    value: ${{ steps.attest.outputs.badge-markdown }}
+
+runs:
+  using: 'composite'
+  steps:
+    - id: attest
+      name: Run AetherCore Compliance Attestation
+      shell: bash
+      env:
+        INPUT_API_KEY: ${{ inputs.api-key }}
+        INPUT_ARTIFACT_PATH: ${{ inputs.artifact-path }}
+        INPUT_SBOM_PATH: ${{ inputs.sbom-path }}
+        INPUT_FRAMEWORK: ${{ inputs.framework }}
+        INPUT_ASSERTIONS_JSON: ${{ inputs.assertions-json }}
+        INPUT_API_BASE_URL: ${{ inputs.api-base-url }}
+      run: python3 "${{ github.action_path }}/entrypoint.py"
