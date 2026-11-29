@@ -67,6 +67,25 @@ def write_github_outputs(output_path, outputs):
             handle.write(f"{key}={clean_value}\n")
 
 
+def _summarize_clause_verdicts(clause_verdicts):
+    """Build a concise single-line summary of deterministic regulatory clause verdicts."""
+    if not clause_verdicts:
+        return "none"
+    parts = []
+    passed = 0
+    for item in clause_verdicts:
+        if not isinstance(item, dict):
+            continue
+        clause_id = _sanitize_single_line(item.get("clause_id")) or "UNKNOWN"
+        status = (_sanitize_single_line(item.get("status")) or "UNKNOWN").upper()
+        if status == "PASS":
+            passed += 1
+        parts.append(f"{clause_id}={status}")
+    if not parts:
+        return "none"
+    return f"{passed}/{len(parts)} PASS (" + ", ".join(parts) + ")"
+
+
 def append_step_summary(
     summary_path,
     *,
@@ -77,13 +96,24 @@ def append_step_summary(
     artifact_sha256,
     sbom_sha256,
     chain_proof_sha256,
+    signing_key_id,
     issued_at,
     verification_url,
+    dossier_url,
     badge_markdown,
+    clause_verdicts,
+    api_base_url,
 ):
-    """Append a Markdown compliance receipt table and SVG trust badge to $GITHUB_STEP_SUMMARY."""
+    """Append a Markdown compliance receipt table, clause verdicts matrix, and dossier link to $GITHUB_STEP_SUMMARY."""
     if not summary_path:
         return
+    clean_base = _sanitize_single_line(api_base_url).rstrip("/")
+    jwks_url = clean_base + "/.well-known/jwks.json"
+    pubkey_url = clean_base + "/.well-known/aethercore-pubkey.pem"
+    key_cell = f"`{_escape_md_cell(signing_key_id or 'N/A')}`"
+    if clean_base:
+        key_cell += f" ([JWKS]({jwks_url}) &middot; [PEM]({pubkey_url}))"
+
     lines = [
         "### AetherCore Compliance Attestation Receipt",
         "",
@@ -98,10 +128,35 @@ def append_step_summary(
         f"| **Artifact SHA-256** | `{_escape_md_cell(artifact_sha256)}` |",
         f"| **SBOM SHA-256** | `{_escape_md_cell(sbom_sha256)}` |",
         f"| **Chain Proof SHA-256** | `{_escape_md_cell(chain_proof_sha256)}` |",
+        f"| **Ed25519 Signing Key ID** | {key_cell} |",
         f"| **Issued At (UTC)** | `{_escape_md_cell(issued_at)}` |",
         f"| **Verification Receipt** | [Inspect Public Proof]({_sanitize_single_line(verification_url)}) |",
+        f"| **Auditor Dossier (JSON-LD)** | [Download Auditor Dossier]({_sanitize_single_line(dossier_url)}) |",
         "",
     ]
+
+    if clause_verdicts:
+        lines.extend(
+            [
+                "#### Deterministic Regulatory Clause Verdicts",
+                "",
+                "| Clause ID | Article | Control | Verdict | Evidence Basis |",
+                "| :--- | :--- | :--- | :--- | :--- |",
+            ]
+        )
+        for clause in clause_verdicts:
+            if not isinstance(clause, dict):
+                continue
+            clause_id = _escape_md_cell(clause.get("clause_id") or "")
+            article = _escape_md_cell(clause.get("article") or "")
+            title = _escape_md_cell(clause.get("title") or "")
+            status = _escape_md_cell(str(clause.get("status") or "").upper())
+            evidence = _escape_md_cell(clause.get("evidence_basis") or "")
+            lines.append(
+                f"| `{clause_id}` | {article} | {title} | **`{status}`** | {evidence} |"
+            )
+        lines.append("")
+
     with open(summary_path, "a", encoding="utf-8") as handle:
         handle.write("\n".join(lines))
 
@@ -214,6 +269,17 @@ def main():
     verification_url = _sanitize_single_line(receipt.get("verification_url")) or (
         api_base_url + "/v1/verify/" + attestation_id
     )
+    dossier_url = _sanitize_single_line(receipt.get("dossier_url")) or (
+        verification_url.rstrip("/") + "/dossier.json"
+    )
+    signing_key_id = _sanitize_single_line(receipt.get("signing_key_id"))
+    raw_clause_verdicts = receipt.get("clause_verdicts")
+    clause_verdicts = (
+        [item for item in raw_clause_verdicts if isinstance(item, dict)]
+        if isinstance(raw_clause_verdicts, list)
+        else []
+    )
+    clause_summary = _summarize_clause_verdicts(clause_verdicts)
     issued_at = _sanitize_single_line(receipt.get("issued_at")) or "N/A"
     badge_url = api_base_url + "/badge/" + attestation_id + ".svg"
     badge_markdown = (
@@ -228,6 +294,8 @@ def main():
         "attestation-id": attestation_id,
         "chain-proof-sha256": chain_proof_sha256,
         "verification-url": verification_url,
+        "dossier-url": dossier_url,
+        "signing-key-id": signing_key_id,
         "badge-markdown": badge_markdown,
     }
 
@@ -242,9 +310,13 @@ def main():
             artifact_sha256=artifact_sha256,
             sbom_sha256=sbom_sha256,
             chain_proof_sha256=chain_proof_sha256,
+            signing_key_id=signing_key_id,
             issued_at=issued_at,
             verification_url=verification_url,
+            dossier_url=dossier_url,
             badge_markdown=badge_markdown,
+            clause_verdicts=clause_verdicts,
+            api_base_url=api_base_url,
         )
     except OSError as exc:
         _fail("Failed writing GitHub Actions output or step summary: " + str(exc))
@@ -252,7 +324,10 @@ def main():
     sys.stdout.write("AetherCore compliance attestation succeeded.\n")
     sys.stdout.write("attestation-id: " + attestation_id + "\n")
     sys.stdout.write("chain-proof-sha256: " + chain_proof_sha256 + "\n")
+    sys.stdout.write("signing-key-id: " + signing_key_id + "\n")
+    sys.stdout.write("clause-verdicts: " + clause_summary + "\n")
     sys.stdout.write("verification-url: " + verification_url + "\n")
+    sys.stdout.write("dossier-url: " + dossier_url + "\n")
     sys.stdout.write("badge-markdown: " + badge_markdown + "\n")
 
 

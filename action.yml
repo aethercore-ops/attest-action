@@ -39,6 +39,12 @@ outputs:
   verification-url:
     description: 'Public zero-PII verification receipt URL.'
     value: ${{ steps.attest.outputs.verification-url }}
+  dossier-url:
+    description: 'Downloadable JSON-LD Auditor Evidence Pack URL (dossier.json).'
+    value: ${{ steps.attest.outputs.dossier-url }}
+  signing-key-id:
+    description: 'Ed25519 signing key identifier (16-char hex SHA-256 prefix matching /.well-known/jwks.json kid).'
+    value: ${{ steps.attest.outputs.signing-key-id }}
   badge-markdown:
     description: 'Embeddable SVG compliance trust badge Markdown snippet.'
     value: ${{ steps.attest.outputs.badge-markdown }}
