@@ -286,6 +286,70 @@ class AttestActionEntrypointTests(unittest.TestCase):
                 )
                 self.assertEqual(proc.returncode, 1)
 
+    def test_rejects_non_localhost_http_and_any_failed_clause(self) -> None:
+        # 1. Plaintext http:// for non-localhost hosts MUST fail closed before any network call
+        with tempfile.TemporaryDirectory() as tmpdir:
+            artifact = Path(tmpdir) / "service.bin"
+            artifact.write_bytes(b"binary-bytes")
+            for insecure_url in ("http://aethercore-api.com", "http://evil.example.com:8080"):
+                env = os.environ.copy()
+                env.update(
+                    {
+                        "INPUT_API_KEY": "ac_live_https_enforced_key",
+                        "INPUT_ARTIFACT_PATH": str(artifact),
+                        "INPUT_API_BASE_URL": insecure_url,
+                    }
+                )
+                proc = subprocess.run(
+                    [sys.executable, str(ENTRYPOINT_PATH)],
+                    env=env,
+                    text=True,
+                    capture_output=True,
+                    timeout=15,
+                )
+                self.assertEqual(proc.returncode, 1)
+                self.assertIn("https://", proc.stderr.lower())
+
+        # 2. Even if top-level verdict were PASS, ANY non-PASS clause_verdict MUST fail closed
+        failed_clause_receipt = {
+            "attestation_id": "att_111111111111111111111111",
+            "chain_proof_sha256": "f" * 64,
+            "verdict": "PASS",
+            "issued_at": "2026-11-30T00:00:00Z",
+            "clause_verdicts": [
+                {"clause_id": "EU-AI-ACT-ART-11", "status": "PASS"},
+                {"clause_id": "EU-CRA-ANNEX-I-PART-I", "status": "FAIL"},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmpdir, _MockAttestServer(
+            response_body=failed_clause_receipt
+        ) as server:
+            artifact = Path(tmpdir) / "service.bin"
+            artifact.write_bytes(b"binary-bytes")
+            env = os.environ.copy()
+            env.update(
+                {
+                    "INPUT_API_KEY": "ac_live_clause_fail_key",
+                    "INPUT_ARTIFACT_PATH": str(artifact),
+                    "INPUT_API_BASE_URL": server.base_url,
+                }
+            )
+            proc = subprocess.run(
+                [sys.executable, str(ENTRYPOINT_PATH)],
+                env=env,
+                text=True,
+                capture_output=True,
+                timeout=15,
+            )
+            self.assertEqual(proc.returncode, 1)
+            self.assertIn("EU-CRA-ANNEX-I-PART-I=FAIL", proc.stderr)
+
+        # 3. Verify action.yml portable Python lookup and README live sample badge ID
+        action_yml = (REPO_ROOT / "action.yml").read_text(encoding="utf-8")
+        self.assertIn("PYTHON_BIN=$(command -v python3 || command -v python)", action_yml)
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("att_sample_eu_ai_cra_2026.svg", readme)
+
 
 if __name__ == "__main__":
     unittest.main()

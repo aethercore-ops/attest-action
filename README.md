@@ -1,6 +1,6 @@
 # AetherCore EU AI Act & CRA Compliance Attestation
 
-[![AetherCore Compliance Badge](https://aethercore-api.com/badge/att_0123456789abcdef01234567.svg)](https://aethercore-api.com/docs)
+[![AetherCore Compliance Badge](https://aethercore-api.com/badge/att_sample_eu_ai_cra_2026.svg)](https://aethercore-api.com/v1/verify/att_sample_eu_ai_cra_2026)
 
 A fast, Docker-free GitHub Action for issuing tamper-evident cryptographic compliance attestations over software artifacts and Software Bills of Materials (SBOMs) for **EU AI Act** and **EU Cyber Resilience Act (CRA)** audit readiness.
 

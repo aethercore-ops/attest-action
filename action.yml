@@ -62,4 +62,10 @@ runs:
         INPUT_FRAMEWORK: ${{ inputs.framework }}
         INPUT_ASSERTIONS_JSON: ${{ inputs.assertions-json }}
         INPUT_API_BASE_URL: ${{ inputs.api-base-url }}
-      run: python3 "${{ github.action_path }}/entrypoint.py"
+      run: |
+        PYTHON_BIN=$(command -v python3 || command -v python)
+        if [ -z "$PYTHON_BIN" ]; then
+          echo "Error: Python 3 is required on the runner." >&2
+          exit 1
+        fi
+        "$PYTHON_BIN" "${{ github.action_path }}/entrypoint.py"

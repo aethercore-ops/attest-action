@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 DEFAULT_API_BASE_URL = "https://aethercore-api.com"
@@ -13,6 +14,26 @@ VALID_FRAMEWORKS = ("EU_AI_ACT", "EU_CRA", "COMBINED")
 EMPTY_MANIFEST_SHA256 = hashlib.sha256(b"").hexdigest()
 CHUNK_SIZE = 65536
 REQUEST_TIMEOUT_SECONDS = 30
+_LOCALHOST_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
+def _validate_api_base_url(raw_url):
+    """Enforce https:// for non-localhost hosts; permit http:// strictly on localhost."""
+    parsed = urllib.parse.urlparse(raw_url)
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").lower()
+    if not host:
+        _fail("Input 'api-base-url' must include a valid host.")
+    if scheme == "https":
+        return
+    if scheme == "http" and host in _LOCALHOST_HOSTS:
+        return
+    if scheme == "http":
+        _fail(
+            "Input 'api-base-url' must use https:// for non-localhost hosts "
+            "(plaintext http:// is only permitted for localhost/127.0.0.1/::1)."
+        )
+    _fail("Input 'api-base-url' must start with https://.")
 
 
 def _fail(message):
@@ -194,8 +215,7 @@ def main():
         _fail("Input 'assertions-json' must decode to a JSON object.")
 
     api_base_url = (_get_input("api-base-url", DEFAULT_API_BASE_URL) or DEFAULT_API_BASE_URL).rstrip("/")
-    if not (api_base_url.startswith("https://") or api_base_url.startswith("http://")):
-        _fail("Input 'api-base-url' must start with https:// or http://.")
+    _validate_api_base_url(api_base_url)
 
     try:
         artifact_sha256 = compute_file_sha256(artifact_path)
@@ -257,9 +277,28 @@ def main():
     if not isinstance(receipt, dict):
         _fail("Attestation API response must be a JSON object.")
 
-    verdict = _sanitize_single_line(receipt.get("verdict"))
+    verdict = _sanitize_single_line(receipt.get("verdict")).upper()
     if verdict != "PASS":
         _fail("Compliance attestation gate failed with verdict: " + (verdict or "UNKNOWN"))
+
+    raw_clause_verdicts = receipt.get("clause_verdicts")
+    if raw_clause_verdicts is not None:
+        if not isinstance(raw_clause_verdicts, list):
+            _fail("Compliance attestation gate failed: malformed clause_verdicts field.")
+        failed_clauses = []
+        for item in raw_clause_verdicts:
+            if not isinstance(item, dict):
+                failed_clauses.append("MALFORMED=UNKNOWN")
+                continue
+            cid = _sanitize_single_line(item.get("clause_id")) or "UNKNOWN"
+            cstatus = (_sanitize_single_line(item.get("status")) or "UNKNOWN").upper()
+            if cstatus != "PASS":
+                failed_clauses.append(f"{cid}={cstatus}")
+        if failed_clauses:
+            _fail(
+                "Compliance attestation gate failed on regulatory clauses: "
+                + ", ".join(failed_clauses)
+            )
 
     attestation_id = _sanitize_single_line(receipt.get("attestation_id"))
     chain_proof_sha256 = _sanitize_single_line(receipt.get("chain_proof_sha256"))
@@ -273,7 +312,6 @@ def main():
         verification_url.rstrip("/") + "/dossier.json"
     )
     signing_key_id = _sanitize_single_line(receipt.get("signing_key_id"))
-    raw_clause_verdicts = receipt.get("clause_verdicts")
     clause_verdicts = (
         [item for item in raw_clause_verdicts if isinstance(item, dict)]
         if isinstance(raw_clause_verdicts, list)
